@@ -2,6 +2,7 @@ import { Card, StatusBadge, Table } from './index.js';
 import { PlanChain } from './ExecutionPlan.jsx';
 import { TABLES } from '../engine/pipeline.js';
 import { fmt, fmtQ } from '../utils/formatters.js';
+import DecisionReplay from './DecisionReplay.jsx';
 
 const name = op => op.replace(/^(Scan|Join) (\w+)$/, (_, k, t) => `${k} ${TABLES[t]}`);
 
@@ -21,6 +22,7 @@ export default function AdaptiveTrace({ result, threshold }) {
     phys: t.kind === 'join' ? `${t.method === 'HJ' ? 'Hash Join' : 'Nested Loop'} — ${t.physical}; ${fmt(t.comparisons)} ops` : 'Sequential scan of filtered rows', costF: t.kind === 'join' ? fmt(t.cost) : '–' }));
   return (
     <Card className="adaptive-card" title="3 · Adaptive execution" subtitle={`Threshold: Q-error > ${threshold}. Each scan and join is physically executed on the in-memory data; observed rows are compared with the estimates.`}>
+      <div className="adaptive-card__action"><div><span className="eyebrow">Decision replay</span><p className="muted small">Step through the real estimates, observations, preserved work and DP decisions.</p></div><DecisionReplay result={result} threshold={threshold} /></div>
       <h4 className="sub-h">Initial plan</h4>
       <PlanChain order={initialPlan.order} methods={initialPlan.methods} cards={initialPlan.cards} />
       <h4 className="sub-h">Detection → correction</h4>
