@@ -35,11 +35,12 @@ export default function App() {
 
   return (
     <>
-      <Header brand="QueryPilot" right={<StatusBadge tone="info">In-memory simulation · no live database</StatusBadge>} />
+      <Header brand="QueryPilot" description="Adaptive SQL Optimization Lab" right={<StatusBadge tone="info">In-memory lab · 4 tables · deterministic data</StatusBadge>} />
       <main className="container page stack">
-        <section className="hero">
-          <h1>Adaptive SQL Optimization Lab</h1>
-          <p>See how a cost-based optimizer estimates row counts, orders joins with dynamic programming, and corrects its plan when real execution contradicts its estimates.</p>
+        <section className="hero" aria-labelledby="page-title">
+          <p className="eyebrow">Query optimization workbench</p>
+          <h1 id="page-title">See the optimizer revise a bad plan.</h1>
+          <p>Compare cardinality estimates, inspect the dynamic-programming join order, then watch real observations trigger a correction for the remaining work.</p>
         </section>
         <QueryControls draft={draft} setDraft={setDraft} onScenario={onScenario} onRun={onRun} running={running} error={error} />
         {!result && !error && <div className="card empty">Running the default demo…</div>}

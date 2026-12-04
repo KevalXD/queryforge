@@ -8,7 +8,7 @@ QueryPilot is a browser-only laboratory. It generates a deterministic retail dat
 
 **It is an in-memory simulator, not a database engine.** The SQL shown is a generated preview of the supported query shape; no database executes it.
 
-**Live demo:** _add the Vercel link after deployment_
+**Live demo:** [queryforge-beta.vercel.app](https://queryforge-beta.vercel.app/)
 
 ## Main features
 - Query controls (region, channel, product category, minimum order value, estimation method, statistics freshness, Q-error threshold) that drive every calculation.
@@ -68,11 +68,7 @@ No backend, database, API key or environment variable is needed.
 - No real latency, CPU or memory measurements.
 
 ## Screenshots
-Add real screenshots after running the app, to `docs/` (see `docs/README.md`):
-
-| Estimation | Adaptive trace |
-|---|---|
-| `docs/estimation.png` | `docs/adaptive.png` |
+No screenshots are included in this repository. The live demo above is the current visual reference; any future screenshots will be captured from the running application and committed as genuine artifacts.
 
 ## Existing code, templates and libraries used (disclosure)
 - Started from a generic UI starter that was available before the competition (Button, Card, Header, InputField, StatusBadge and Table components, plus the Kobbe theme tokens). Dependencies are unchanged: React 18 and Vite.
@@ -80,4 +76,4 @@ Add real screenshots after running the app, to `docs/` (see `docs/README.md`):
 - The problem-specific QueryPilot implementation (engine, components and tests) was generated with Claude AI assistance. This repository does not claim that any problem-specific logic was prepared before the competition.
 
 ## Team
-_Team ID — names_
+Team ID and names were not supplied for this repository and are intentionally not inferred here.
