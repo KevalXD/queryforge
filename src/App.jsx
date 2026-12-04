@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
-import { Header, StatusBadge } from './components';
+import { Header, HeroGraph, StatusBadge, Button } from './components';
 import QueryControls from './components/QueryControls.jsx';
 import EstimateComparison from './components/EstimateComparison.jsx';
 import ExecutionPlan from './components/ExecutionPlan.jsx';
@@ -32,16 +32,22 @@ export default function App() {
   useEffect(() => { run(applied); }, []); // default demo on load
   const onRun = () => { const p = toRun(draft); setApplied(p); run(p); };
   const onScenario = key => { if (key === 'custom') setDraft(d => ({ ...d, scenario: 'custom' })); else { const d = fromScenario(key); setDraft(d); const p = toRun(d); setApplied(p); run(p); } };
+  const launch = () => document.getElementById('workspace')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
 
   return (
     <>
       <Header brand="QueryPilot" description="Adaptive SQL Optimization Lab" right={<StatusBadge tone="info">In-memory lab · 4 tables · deterministic data</StatusBadge>} />
       <main className="container page stack">
         <section className="hero" aria-labelledby="page-title">
-          <p className="eyebrow">Query optimization workbench</p>
-          <h1 id="page-title">See the optimizer revise a bad plan.</h1>
-          <p>Compare cardinality estimates, inspect the dynamic-programming join order, then watch real observations trigger a correction for the remaining work.</p>
+          <div className="hero__copy">
+            <p className="eyebrow">Interactive database optimization lab</p>
+            <h1 id="page-title">See what your query optimizer missed.</h1>
+            <p>Explore cardinality estimation, discover better join orders and watch adaptive optimization correct bad execution plans.</p>
+            <div className="hero__actions"><Button size="lg" onClick={launch}>Launch QueryPilot <span aria-hidden="true">→</span></Button><button className="text-button" onClick={launch}>Explore the workflow ↓</button></div>
+          </div>
+          <HeroGraph />
         </section>
+        <section className="workspace-heading" id="workspace"><div><p className="eyebrow">Optimization workspace</p><h2>Analyze a query plan</h2></div><span>All results use deterministic, in-memory retail data.</span></section>
         <QueryControls draft={draft} setDraft={setDraft} onScenario={onScenario} onRun={onRun} running={running} error={error} />
         {!result && !error && <div className="card empty">Running the default demo…</div>}
         {result && (<>
