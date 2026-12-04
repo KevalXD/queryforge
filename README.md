@@ -1,190 +1,207 @@
-<p align="center">
-  <img src="public/logo.svg" width="72" alt="QueryPilot connected query-path logo" />
-</p>
+<div align="center">
 
-<h1 align="center">QueryPilot</h1>
+<img src="public/logo.svg" alt="QueryPilot logo" width="72" height="72">
 
-<p align="center"><strong>Adaptive SQL Optimization Lab</strong><br />
-An in-memory laboratory for seeing how bad cardinality estimates affect join planning—and how runtime feedback can repair the remaining plan.</p>
+# QueryPilot
 
-<p align="center">
-  <a href="https://queryforge-beta.vercel.app/"><strong>Open live demo</strong></a>
-  &nbsp;·&nbsp;
-  <a href="https://github.com/KevalXD/queryforge">View repository</a>
-</p>
+**Adaptive SQL Optimization Lab**
 
-QueryPilot generates a deterministic four-table retail dataset, estimates a filtered query, chooses a left-deep join order with dynamic programming, physically executes the plan in the browser, and reacts when observed row counts contradict estimates. It is an educational optimizer simulator—not a production database or SQL engine.
+An adaptive query optimization laboratory that demonstrates how inaccurate cardinality estimates influence join planning — and how runtime feedback can correct the remaining execution plan.
 
-## What to look for
+[**Live demo**](https://queryforge-beta.vercel.app/) · [GitHub repository](https://github.com/KevalXD/queryforge)
 
-| Capability | What QueryPilot shows |
-|---|---|
-| Cardinality estimation | Independence, composite Count-Min Sketch, and exact scan results side by side |
-| Join planning | The least-cost connected left-deep plan chosen by subset-based DP |
-| Adaptive execution | Q-error detection, observed statistics updates, preserved work, and remaining-plan re-optimization |
-| Decision replay | A six-stage explanation with an actual before/after remaining-plan comparison |
+<img src="docs/assets/querypilot-hero.png" alt="QueryPilot landing page: 'See what your query optimizer missed.' with the Launch QueryPilot button" width="900">
 
-## See QueryPilot in 90 seconds
+</div>
 
-1. Open the [live application](https://queryforge-beta.vercel.app/), then select **Independence statistics: correction changes the join order**.
-2. Compare the Independence estimate with the composite sketch and the exact Orders scan. The South/Mobile correlation makes the independence estimate materially low.
-3. Inspect the initial DP plan and its abstract cost model.
-4. In **Adaptive execution**, point out the observed row count and Q-error that exceeds the configured threshold.
-5. Choose **Explain this optimization**. The replay shows the initial estimate, observed reality, threshold decision, fixed executed prefix, and the DP-selected remaining plan.
-6. In the before/after comparison, explain that completed operations are retained while the unexecuted suffix can be reordered.
-7. Finish at the final report: both executions return the same rows, while costs remain abstract model units rather than timings.
+## Overview
 
-For contrast, the **Sketch statistics: no correction needed** preset retains its original plan because observations stay within threshold. The **Stale statistics** preset exposes its actual sequence of multiple corrections.
+Cost-based optimizers choose join orders and join methods from row-count estimates. When columns are correlated, the independence assumption can be wrong by a large factor, and one bad estimate can make the whole plan expensive.
 
-## Architecture
+QueryPilot is a browser-only lab that makes this visible. It generates a deterministic retail dataset, estimates a filtered query's cardinality three ways, picks a join order with dynamic programming, **physically executes** the plan in memory, compares observed rows against estimates, and re-optimizes the *unexecuted* part of the plan when the Q-error crosses a threshold.
 
-```mermaid
-flowchart LR
-  subgraph UI[React UI]
-    QC[Query controls]
-    EV[Estimator and plan views]
-    AT[Adaptive trace]
-    DR[Explainable Optimization Replay]
-    FR[Final report]
-  end
-  subgraph Data[Deterministic retail data]
-    DS[Customers · Orders · Order_Items · Products]
-  end
-  subgraph Engine[Plain JavaScript engine]
-    CE[Cardinality estimator: histograms and CMS]
-    DP[Subset DP join optimizer]
-    EX[Physical NL and hash joins]
-    AE[Adaptive executor]
-  end
-  QC --> CE
-  DS --> CE
-  CE --> DP
-  DS --> EX
-  DP --> AE
-  EX --> AE
-  AE -->|trace and events| AT
-  AE -->|initial and corrected plans| DR
-  CE --> EV
-  DP --> EV
-  AE --> FR
-```
+> **QueryPilot is an in-memory simulator, not a database engine.** The SQL shown is a generated preview of the supported query shape; no database executes it.
 
-The UI calls `runPipeline`, which composes the estimator, optimizer, baseline execution, and adaptive execution. Engine modules under `src/engine/` have no React dependency.
+## Contents
 
-## Data model
-
-```mermaid
-erDiagram
-  CUSTOMERS ||--o{ ORDERS : "id to customer_id"
-  ORDERS ||--o{ ORDER_ITEMS : "id to order_id"
-  PRODUCTS ||--o{ ORDER_ITEMS : "id to product_id"
-  CUSTOMERS { number id string region string segment }
-  ORDERS { number id number customer_id string region string channel number order_value }
-  ORDER_ITEMS { number id number order_id number product_id number quantity }
-  PRODUCTS { number id string category string price_band }
-```
-
-`generateDataset()` uses a seeded PRNG (seed `42` by default), producing 400 customers, 3,000 orders, and 60 products by default. Region influences channel choice, and product selection is skewed; those deliberate distributions create estimation and plan-correction cases.
-
-## Adaptive execution flow
-
-```mermaid
-flowchart TD
-  A[Build estimates and initial DP plan] --> B[Physically scan or join next operation]
-  B --> C[Observe actual cardinality]
-  C --> D[Compute Q-error]
-  D --> E{Q-error exceeds threshold?}
-  E -- No --> F[Continue current plan]
-  E -- Yes --> G[Update observed statistics]
-  G --> H[Preserve executed prefix]
-  H --> I[Run DP for remaining connected tables]
-  I --> J[Continue corrected suffix]
-  F --> K{Operations remain?}
-  J --> K
-  K -- Yes --> B
-  K -- No --> L[Final execution report]
-```
-
-## Implementation notes
-
-### Cardinality estimation
-
-- **Histograms:** categorical frequency histograms for region, channel, and category; a 12-bucket equi-width histogram for order value.
-- **Independence:** `N × P(region) × P(channel) × P(value ≥ min)`. This intentionally cannot model the dataset's region/channel correlation.
-- **Composite Count-Min Sketch:** a sketch keyed by `region|channel`; the optional order-value range remains histogram-based.
-- **Ground truth:** `countActualOrders()` scans the actual Orders rows matching the filter.
-- **Q-error:** `max(estimate / actual, actual / estimate)`. Both sides are clamped to at least one so zero-cardinality cases remain finite.
-
-### Count-Min Sketch
-
-The sketch has `depth` independent counter rows and `width` counters per row (defaults: 4 × 64). Each insert hashes a composite key once per row and increments that counter. A query returns the minimum of the row counters. With non-negative updates, collisions can overestimate a key but do not underestimate it. The implementation uses seeded FNV-1a hashing followed by a finalizer.
-
-### Dynamic-programming join ordering
-
-`optimizeJoinOrder()` keeps the cheapest plan for each table-subset bitmask. It extends a plan only with a table connected to its existing subset, estimates the intermediate cardinality through join selectivity, compares nested-loop and hash-join abstract costs, and retains the cheaper left-deep state. The final plan is reconstructed from the best full-subset state. Tests compare its cost with exhaustive connected-order enumeration.
-
-### Physical and adaptive execution
-
-Both nested-loop and hash-join paths operate on in-memory row objects. During adaptive execution, every first scan and join output records estimated versus observed cardinality. A threshold breach updates statistics and re-runs DP with the executed prefix fixed; only unexecuted work is eligible to change.
-
-### Explainable Optimization Replay
-
-**Explain this optimization** opens a six-stage walkthrough sourced from the current `runPipeline` result:
-
-1. initial Orders estimate and initial DP plan;
-2. observed execution cardinality and Q-error;
-3. comparison against the selected threshold;
-4. prefix already executed and therefore preserved;
-5. original remaining plan versus the constrained DP result; and
-6. final plan, row count, correction status, and baseline/adaptive abstract costs.
-
-For a multi-correction run, the replay exposes each real adaptive event. For the no-correction preset it explicitly states that no re-optimization occurred.
-
-## Run locally
-
-**Prerequisite:** Node.js with npm. No database, API key, environment variable, or backend service is required.
-
-```bash
-npm ci
-npm run dev
-```
-
-Vite prints the local URL (normally `http://localhost:5173`). Run the automated checks with:
-
-```bash
-npm test
-npm run build
-```
-
-## Project layout
-
-```text
-src/
-  data/         seeded retail dataset and verified scenario presets
-  engine/       estimation, sketch, histograms, DP, executor, pipeline
-  components/   React views, including DecisionReplay
-  App.jsx       application composition
-tests/          Node built-in test suite
-public/         QueryPilot SVG mark
-vercel.json     Vite deployment configuration
-```
-
-## Limitations and scope
-
-- Browser-only, in-memory simulator; it has no external production database.
-- The displayed SQL is a preview of one supported four-table query shape, not arbitrary SQL execution.
-- Plans are connected, left-deep plans; bushy plans are out of scope.
-- Cost is an abstract row-touch model: nested loop = `N × M`; hash join = `N + M + output rows`. It is **not** milliseconds or measured latency.
-- The model does not include indexes, disk I/O, spills, memory limits, parallelism, sort ordering, CPU measurements, or memory benchmarks.
-- Adaptive correction only learns from work already observed; it cannot predict later skew before it is encountered.
+[Screenshots](#screenshots) · [Architecture](#architecture) · [How it works](#how-it-works) · [See QueryPilot in 90 seconds](#see-querypilot-in-90-seconds) · [Run locally](#run-locally) · [Limitations](#limitations) · [Credits](#credits-and-disclosure) · [Team](#team)
 
 ## Screenshots
 
-No screenshots are committed yet. Browser capture is unavailable in the current documentation environment, so this repository intentionally does not include fabricated or recreated UI images. Genuine captures from the live application should be added under `docs/assets/` and referenced here.
+All images were captured from the running application at desktop widths (1280–1440 px), using the **Independence statistics: correction changes the join order** preset (`planChange` in `src/data/scenarios.js`).
+
+### Estimator comparison
+
+For `South | Mobile` orders, independence estimates 291 rows, the composite Count-Min Sketch estimates 737, and the exact scan finds 737 (Q-error 2.53× vs 1.00×).
+
+<img src="docs/assets/querypilot-estimation.png" alt="Cardinality estimation panel: independence 291, composite Count-Min Sketch 737, actual 737, with Q-errors 2.53x and 1.00x and histograms" width="900">
+
+### Adaptive execution
+
+The optimizer starts with `Order_Items → Orders → Products → Customers`. Scanning Orders returns 737 rows against 291 estimated; the Products join then returns 381 rows against 1,499 estimated (Q-error 3.93× > 2). The executed prefix stays fixed and DP re-plans the rest.
+
+<img src="docs/assets/querypilot-adaptive.png" alt="Adaptive execution panel showing the initial plan, two corrections with before and after remaining plans, the final plan, and the per-operation execution trace" width="900">
+
+### Explainable Optimization Replay
+
+A six-stage walkthrough (initial estimate, observed reality, threshold breach, executed prefix, DP re-optimization, final outcome). Stage 5 compares the remaining plan before and after correction:
+
+<img src="docs/assets/querypilot-adaptive-replay.png" alt="Replay modal stage 5: executed prefix Order_Items; remaining work changes from Orders, Products, Customers to Products, Orders, Customers" width="720">
+
+<details>
+<summary>More: query workspace and final report</summary>
+
+<img src="docs/assets/querypilot-workspace.png" alt="Query configuration controls: scenario, region, channel, category, minimum order value, estimation method, statistics freshness" width="900">
+
+<img src="docs/assets/querypilot-final-report.png" alt="Final report comparing baseline and adaptive runs on the same data" width="900">
+
+</details>
+
+## Architecture
+
+The engine in `src/engine/` is plain JavaScript with no React dependency. Components only render what the pipeline returns.
+
+```mermaid
+flowchart LR
+  subgraph UI["UI — src/App.jsx, src/components/"]
+    QC[QueryControls]
+    VIEW[EstimateComparison · ExecutionPlan<br/>AdaptiveTrace · DecisionReplay · FinalReport]
+  end
+  subgraph DATA["Data — src/data/"]
+    GEN[demoDataset.js<br/>seeded generator]
+    SC[scenarios.js<br/>presets]
+  end
+  subgraph ENG["Engine — src/engine/"]
+    PIPE[pipeline.js<br/>runPipeline]
+    EST[cardinalityEstimator.js<br/>histogram.js · countMinSketch.js]
+    DP[joinOptimizer.js<br/>subset DP]
+    EXE[adaptiveExecutor.js<br/>NL / hash joins · Q-error · re-optimize]
+  end
+  QC --> PIPE
+  SC --> QC
+  GEN --> PIPE
+  PIPE --> EST --> DP --> EXE
+  EXE -- "observed rows, Q-error > threshold:<br/>update stats, fix executed prefix" --> DP
+  EXE --> VIEW
+```
+
+### Adaptive execution flow
+
+```mermaid
+flowchart TD
+  A[Initial DP plan] --> B[Execute next scan or join<br/>physically, in memory]
+  B --> C[Observe actual rows]
+  C --> D["Q-error = max(est/act, act/est)"]
+  D --> E{Q-error > threshold?}
+  E -- no --> F{Operations left?}
+  E -- yes --> G[Update statistics<br/>observed cardinality and selectivity]
+  G --> H[Keep executed prefix fixed<br/>observed cards as DP start state]
+  H --> I[Re-run DP over remaining tables]
+  I --> F
+  F -- yes --> B
+  F -- no --> J[Final execution report]
+```
+
+### Data model
+
+Foreign keys are taken from `generateDataset` and the `JOINS` list in `src/engine/pipeline.js`.
+
+```mermaid
+erDiagram
+  CUSTOMERS ||--o{ ORDERS : "orders.customer_id → customers.id"
+  ORDERS ||--o{ ORDER_ITEMS : "order_items.order_id → orders.id"
+  PRODUCTS ||--o{ ORDER_ITEMS : "order_items.product_id → products.id"
+  CUSTOMERS { int id PK  string region  string segment }
+  ORDERS { int id PK  int customer_id FK  string region  string channel  int order_value }
+  ORDER_ITEMS { int id PK  int order_id FK  int product_id FK  int quantity }
+  PRODUCTS { int id PK  string category  string price_band }
+```
+
+The dataset (seed 42) has 400 customers, 3,000 orders, 60 products and a variable number of order items. Skew is built in on purpose: `channel` depends on `region` (90% Mobile in South, 15% elsewhere), order value is log-normal, and product popularity follows a Zipf law.
+
+## How it works
+
+### Cardinality estimation
+
+- **Histograms:** categorical (region, channel, category) and a 12-bucket equi-width histogram for order value.
+- **Independence:** `N × P(region) × P(channel) × P(value ≥ min)`.
+- **Correlation-aware:** a composite Count-Min Sketch over the key `region|channel`, multiplied by the histogram selectivity for the value predicate.
+- **Actual:** an exact scan of Orders, used for validation.
+- **Q-error:** `max(est/actual, actual/est)`, with zero counts clamped to 1 row.
+
+### Count-Min Sketch
+
+`src/engine/countMinSketch.js` is a real sketch: `depth` rows of `width` counters (default 4 × 64). Each row uses a seeded FNV-1a hash with a murmur-style finalizer. `add(key)` increments one counter per row, and `query(key)` returns the **minimum** of the key's counters. Colliding keys share counters, so a result can be too high but never below the true count. The theoretical bound is error ≤ (e/width)·N with probability ≥ 1 − e^(−depth). It supports equality on the sketched pair only.
+
+### Dynamic-programming join ordering
+
+`src/engine/joinOptimizer.js` runs subset DP over bitmask states, restricted to **left-deep** plans. For each subset it keeps the cheapest plan, and it extends a subset only with a table that has a join edge into it. Output size is `|left| × |right| × Π selectivity`, with foreign-key selectivity `1/|parent table|`. For each extension it picks the cheaper of nested loop (`N × M`) and hash join (`N + M + output`). Tests compare the DP cost with exhaustive enumeration.
+
+### Adaptive execution
+
+1. Execute the plan table by table. Scans and joins really run, using either a nested-loop path or a hash-join path (build right, probe left).
+2. Record observed rows and compute Q-error against the plan's estimate.
+3. If Q-error exceeds the threshold, update statistics: observed base cardinality, observed join selectivity and observed prefix cardinality.
+4. Re-run DP over the remaining tables with the executed prefix fixed and its observed cardinalities as the start state.
+5. Continue with the corrected plan.
+
+A scan of a table is treated as a statistics-collector observation made before its join starts. A correction is only triggered when something is left to reorder.
+
+### Explainable Optimization Replay
+
+`DecisionReplay.jsx` does not recompute anything. It reads the same objects the pipeline already produced (`initialPlan`, `estimates`, `adaptive.trace`, `adaptive.events`, `baseline`), so what it shows is what actually ran. Stages: initial estimate and plan; observed vs estimated rows; Q-error vs threshold; executed prefix; remaining plan before and after correction with estimated cost; final plan, result rows and abstract cost for baseline vs adaptive. When several corrections occurred, each can be replayed.
+
+## See QueryPilot in 90 seconds
+
+1. Open the [live app](https://queryforge-beta.vercel.app/) and press **Launch QueryPilot**.
+2. In the scenario menu choose **Independence statistics: correction changes the join order**. It runs immediately.
+3. *"This query filters Orders to South and Mobile. The optimizer's independence estimate is 291 rows. The Count-Min Sketch over the region and channel pair says 737, and an exact scan says 737. Region and channel are correlated, so multiplying their frequencies underestimates by 2.53×."*
+4. *"The plan was built on 291. When execution scans Orders it sees 737, which is above our Q-error threshold of 2."*
+5. Scroll to **Adaptive execution**. *"The Products join then returns 381 rows where 1,499 were expected, a 3.93× error. Order_Items has already been scanned, so that part stays fixed."*
+6. Press **Explain this optimization** and go to stage 5. *"Before correction the remaining order was Orders, Products, Customers. After updating statistics from what we observed, DP picks Products, Orders, Customers."*
+7. *"DP chose it because, with the observed cardinalities as the starting state, that connected order has the lowest abstract cost among the remaining options."*
+8. Go to the last stage. *"Both runs return 105 rows. The abstract cost drops from 12,674 to 9,720. That is a model unit, not time."*
+
+## Run locally
+
+**Prerequisites:** Node.js and npm (a version supported by Vite 8). There is no backend, database, API key or environment variable.
+
+```bash
+npm ci
+npm run dev      # http://localhost:5173
+npm test         # node:test, 15 tests in tests/engine.test.js
+npm run build    # outputs dist/
+```
+
+Deployment is a static Vite build on Vercel (`vercel.json`).
+
+## Limitations
+
+- **Browser-based, in-memory execution.** There is no external or production database.
+- **SQL is a preview.** Arbitrary SQL is not parsed or executed. One fixed query shape is supported: a four-table foreign-key chain with the listed filters.
+- **Small, synthetic data.** Four tables, 3,000 orders, deterministic from a seed.
+- **Left-deep plans only.** Bushy plans are not considered.
+- **Simplified abstract cost model.** Nested loop is `N × M`; hash join is `N + M + output`. Costs are row-touch units, **not milliseconds**. The model ignores memory limits, spilling, indexes, I/O, parallelism and sort orders.
+- **No measured latency, CPU or memory benchmarks.**
+- **Correction is not guaranteed to win.** It reacts only to what it has observed, so it can cost more than the original plan when unobserved skew appears later (the Electronics category shows this).
+- **Sketch scope.** The sketch answers equality on `region|channel` only; the value predicate still uses a histogram.
 
 ## Credits and disclosure
 
-- The project began from a generic UI starter available before the competition: Button, Card, Header, InputField, StatusBadge, Table components, and Kobbe theme tokens. Dependencies remain React 18 and Vite.
-- Visual style draws on public design references for colour and typography notes only.
-- The problem-specific QueryPilot implementation—engine, components, and tests—was generated with Claude AI assistance. This repository does not claim problem-specific logic was prepared before the competition.
-- Team ID and member names were not supplied and are intentionally not inferred.
+- Started from a generic UI starter that was available before the competition (Button, Card, Header, InputField, StatusBadge and Table components, plus the Kobbe theme tokens). Dependencies are unchanged: React 18 and Vite.
+- Visual style inspired by public design references (colour and typography notes only).
+- The problem-specific QueryPilot implementation (engine, components and tests) was generated with Claude AI assistance. This repository does not claim that any problem-specific logic was prepared before the competition.
+- Screenshots in `docs/assets/` were captured from the running application.
+
+## Team
+
+Department of Information Science and Engineering (ISE), Semester 5, MITE.
+
+| Name | USN | Email | Role |
+| --- | --- | --- | --- |
+| Keval R Jain | 4MT24IS069 | 4mt24is069@mite.ac.in | Member |
+| Dhruv T Shetty | 4MT24IS047 | 4mt24is047@mite.ac.in | Captain |
+| Nithesh | 4MT24IS098 | 4mt24is098@mite.ac.in | Member |
+| Amoghavarsha N Hegde | 4MT24IS016 | 4mt24is016@mite.ac.in | Member |
+
+Team ID and individual contributions were not supplied and are intentionally not stated here.

@@ -1,1 +1,1 @@
-This directory intentionally contains no screenshots. Add only images captured from the running application, then reference those exact files from the root README.
+Screenshots captured from the running application at desktop widths live in assets/. Reference them from the root README.
